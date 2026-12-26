@@ -269,7 +269,9 @@ class Helio:
         if self.mind.held and act is not YIELD:
             return True  # the hand took it
         if act.tier is Tier.AIR and not playing.moved and not self.mind.air_over:
-            return True  # recovered while waiting for the body: no glance, no line
+            self.mind.cancel_air_act()
+            playing.told = True
+            return True  # recovered while waiting for the body: no glance, no line, not counted as told
         # Body first. Clips never cut each other off: each one ends standing before the next begins.
         if not playing.moved and not self.body.busy(now):
             playing.moved = True

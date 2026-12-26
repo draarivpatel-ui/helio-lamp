@@ -226,6 +226,13 @@ class StudioMind:
         if act.tier is Tier.AIR and self.air_high:
             self._air_owed = True
 
+    def cancel_air_act(self) -> None:
+        """Undo beginning a stale-air act when CO2 recovers before the lamp has moved."""
+        self._air_told = False
+        self._air_owed = False
+        self._waiting.pop(STALE_AIR.name, None)
+        self._waiting.pop(AIR_LINE.name, None)
+
     def ambient(self, now: float) -> Light | None:
         """The light between acts. None gives the ring back to the person's own setting."""
         if not self.present or self.resting:

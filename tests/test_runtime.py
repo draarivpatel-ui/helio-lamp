@@ -333,14 +333,29 @@ def test_no_stale_air_glance_when_air_recovers_behind_build_passed(settled):
 
 
 def test_no_stale_air_glance_when_air_recovers_behind_arrival(desk):
-    """CO2 1200 arrives during awaken_sunrise, then drops to 900: zero glance and zero speech."""
+    """CO2 1200 arrives once awaken_sunrise is playing (past settle_s=1.0), then drops to 900."""
     desk.tell("room/presence", someone=True, nobody_s=0)
-    desk.run(0.5)
+    desk.run(1.2)
     desk.tell("air/state", co2_ppm=1200)
     desk.run(0.2)
     desk.tell("air/state", co2_ppm=900)
     desk.run(150)
     assert desk.robot.moves() == ["awaken_sunrise"]
+    assert desk.robot.said() == []
+
+
+def test_cancelled_stale_air_glance_still_plays_on_re_rise_at_night():
+    """Cancelled glance behind arrival does not suppress a genuine re-rise above 1100 at night."""
+    desk = Desk(minute=NIGHT)
+    desk.tell("room/presence", someone=True, nobody_s=0)
+    desk.run(1.2)
+    desk.tell("air/state", co2_ppm=1200)
+    desk.run(0.2)
+    desk.tell("air/state", co2_ppm=900)
+    desk.run(0.2)
+    desk.tell("air/state", co2_ppm=1200)
+    desk.run(15)
+    assert desk.robot.moves() == ["awaken_sunrise", "window_co2_glance"]
     assert desk.robot.said() == []
 
 

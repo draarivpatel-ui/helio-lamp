@@ -959,6 +959,13 @@ class StudioMind:
         if act.tier is Tier.AIR and self.air_high:
             self._air_owed = True
 
+    def cancel_air_act(self) -> None:
+        """Undo beginning a stale-air act when CO2 recovers before the lamp has moved."""
+        self._air_told = False
+        self._air_owed = False
+        self._waiting.pop(STALE_AIR.name, None)
+        self._waiting.pop(AIR_LINE.name, None)
+
     def ambient(self, now: float) -> Light | None:
         """The light between acts. None gives the ring back to the person's own setting."""
         if not self.present or self.resting:
@@ -1402,7 +1409,9 @@ class Helio:
         if self.mind.held and act is not YIELD:
             return True  # the hand took it
         if act.tier is Tier.AIR and not playing.moved and not self.mind.air_over:
-            return True  # recovered while waiting for the body: no glance, no line
+            self.mind.cancel_air_act()
+            playing.told = True
+            return True  # recovered while waiting for the body: no glance, no line, not counted as told
         # Body first. Clips never cut each other off: each one ends standing before the next begins.
         if not playing.moved and not self.body.busy(now):
             playing.moved = True
