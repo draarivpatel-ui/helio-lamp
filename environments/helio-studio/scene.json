@@ -1,0 +1,74 @@
+{
+  "scene": 1,
+  "name": "helio-studio",
+  "title": "Helio Studio",
+  "place": {
+    "spots": {
+      "away": [
+        2.6,
+        -1.3,
+        270
+      ],
+      "entrance": [
+        1.9,
+        -1.3,
+        270
+      ],
+      "chair": [
+        -0.02,
+        -1.0,
+        20
+      ],
+      "close": [
+        -0.2,
+        -0.6,
+        340
+      ],
+      "window": [
+        0.95,
+        -1.5,
+        180
+      ]
+    },
+    "people": [
+      {
+        "id": "mira",
+        "name": "Mira",
+        "at": "chair",
+        "pose": "sit",
+        "role": "owner",
+        "known": "known",
+        "appearance": "kim",
+        "colour": "#3f7f86"
+      }
+    ],
+    "props": [],
+    "desk": "round",
+    "floor": -0.75,
+    "time": "21:20",
+    "room": {
+      "size": [
+        6,
+        3,
+        4
+      ],
+      "wall": "#2f3a55",
+      "floor": "#7a5238",
+      "accent": "#ffb86b"
+    },
+    "light": {
+      "luma": 34
+    },
+    "sound": {
+      "floor_db": -62,
+      "classes": {}
+    },
+    "air": {
+      "room_m3": 90,
+      "co2_ppm": 720,
+      "temperature": 22,
+      "humidity": 52
+    }
+  },
+  "moments": []
+}

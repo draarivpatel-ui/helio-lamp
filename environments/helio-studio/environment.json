@@ -1,0 +1,13 @@
+{
+  "name": "helio-studio",
+  "title": "Helio Studio",
+  "teaser": "A drafting studio at dusk, with rain on the window. Answer Mira with your body first, your light second and your voice last.",
+  "version": "1.0.0",
+  "author": "draarivpatel-ui",
+  "robot": "lamp",
+  "robots": [
+    "lamp"
+  ],
+  "scored_by": "goals",
+  "physics": "mujoco"
+}

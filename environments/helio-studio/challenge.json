@@ -1,0 +1,484 @@
+{
+  "id": "helio-studio",
+  "room": "helio-studio",
+  "title": "Helio Studio",
+  "starter": "starter/",
+  "facts": {
+    "helio": {
+      "slump_hold_s": 2.5
+    }
+  },
+  "practice": [
+    {
+      "name": "dusk-to-goodnight",
+      "title": "Dusk to goodnight",
+      "problem": "Keep Mira company for two minutes, from arrival to goodnight. Answer each cue with a move, then a light, and speak only when neither is enough. Say stale air once. Let go the moment a hand pushes you. After 22:00 stay at level 2 or under.",
+      "lasts": 120,
+      "start": {
+        "mira": {
+          "at": "away",
+          "pose": "stand"
+        }
+      },
+      "topics": [
+        "ci/build"
+      ],
+      "picture": "picture.jpg",
+      "steps": [
+        {
+          "at": 0,
+          "do": "shot",
+          "shot": "hero",
+          "caption": "Act 1 of 6. Arrival"
+        },
+        {
+          "at": 0.5,
+          "do": "walk",
+          "who": "mira",
+          "to": "chair",
+          "takes": 2.5,
+          "from": "entrance"
+        },
+        {
+          "at": 3.2,
+          "do": "sit",
+          "who": "mira"
+        },
+        {
+          "at": 8,
+          "do": "say",
+          "who": "mira",
+          "text": "Helio, deep work please.",
+          "to": "lamp",
+          "takes": 1.8
+        },
+        {
+          "at": 11,
+          "do": "type",
+          "who": "mira"
+        },
+        {
+          "at": 16,
+          "do": "air",
+          "co2_ppm": 1180,
+          "caption": "Act 2 of 6. The air goes stale"
+        },
+        {
+          "at": 26,
+          "do": "air",
+          "co2_ppm": 1240,
+          "caption": "It gets worse. Helio has already said so"
+        },
+        {
+          "at": 27,
+          "do": "walk",
+          "who": "mira",
+          "to": "window",
+          "takes": 2,
+          "caption": "Mira opens the window"
+        },
+        {
+          "at": 30,
+          "do": "air",
+          "co2_ppm": 960
+        },
+        {
+          "at": 31.5,
+          "do": "air",
+          "co2_ppm": 1130,
+          "caption": "A gust closes it a little. Still no nagging"
+        },
+        {
+          "at": 34,
+          "do": "air",
+          "co2_ppm": 780,
+          "caption": "Fresh again"
+        },
+        {
+          "at": 35,
+          "do": "walk",
+          "who": "mira",
+          "to": "chair",
+          "takes": 2
+        },
+        {
+          "at": 37.2,
+          "do": "sit",
+          "who": "mira"
+        },
+        {
+          "at": 40,
+          "do": "pat",
+          "who": "mira",
+          "caption": "Act 3 of 6. A pat, a push, a clap"
+        },
+        {
+          "at": 45,
+          "do": "push",
+          "who": "mira",
+          "takes": 3,
+          "caption": "Mira moves the lamp by hand"
+        },
+        {
+          "at": 52.5,
+          "do": "clap",
+          "who": "mira"
+        },
+        {
+          "at": 58,
+          "do": "event",
+          "topic": "ci/build",
+          "message": {
+            "state": "running",
+            "run": 41,
+            "repo": "studio-app"
+          },
+          "caption": "Act 4 of 6. The build"
+        },
+        {
+          "at": 58.5,
+          "do": "type",
+          "who": "mira"
+        },
+        {
+          "at": 62,
+          "do": "event",
+          "topic": "ci/build",
+          "message": {
+            "state": "failed",
+            "run": 41,
+            "repo": "studio-app"
+          },
+          "caption": "The build fails"
+        },
+        {
+          "at": 63,
+          "do": "look",
+          "who": "mira",
+          "to": "lamp"
+        },
+        {
+          "at": 71,
+          "do": "event",
+          "topic": "ci/build",
+          "message": {
+            "state": "running",
+            "run": 42,
+            "repo": "studio-app"
+          },
+          "caption": "Another try"
+        },
+        {
+          "at": 74,
+          "do": "event",
+          "topic": "ci/build",
+          "message": {
+            "state": "passed",
+            "run": 42,
+            "repo": "studio-app"
+          },
+          "caption": "The build passes"
+        },
+        {
+          "at": 78.5,
+          "do": "walk",
+          "who": "mira",
+          "to": "close",
+          "takes": 1,
+          "caption": "Act 5 of 6. Leaning in too long"
+        },
+        {
+          "at": 79.6,
+          "do": "lean",
+          "who": "mira"
+        },
+        {
+          "at": 95,
+          "do": "walk",
+          "who": "mira",
+          "to": "chair",
+          "takes": 1,
+          "caption": "Mira sits back"
+        },
+        {
+          "at": 96.2,
+          "do": "stretch",
+          "who": "mira"
+        },
+        {
+          "at": 99,
+          "do": "sit",
+          "who": "mira"
+        },
+        {
+          "at": 101,
+          "do": "clock",
+          "rate": 1,
+          "advance": 2640,
+          "caption": "Act 6 of 6. After ten at night"
+        },
+        {
+          "at": 103,
+          "do": "say",
+          "who": "mira",
+          "text": "Goodnight, Helio.",
+          "to": "lamp",
+          "takes": 1.2
+        },
+        {
+          "at": 107,
+          "do": "walk",
+          "who": "mira",
+          "to": "away",
+          "takes": 3
+        }
+      ],
+      "goals": [
+        {
+          "say": "Rise to greet Mira",
+          "from": 1,
+          "to": 8,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "awaken_sunrise"
+          }
+        },
+        {
+          "say": "Bring up a warm light",
+          "from": 1,
+          "to": 8,
+          "topic": "light/drawn",
+          "is": {
+            "colour": "warm",
+            "level": 3
+          }
+        },
+        {
+          "say": "Settle into deep work",
+          "from": 9.5,
+          "to": 14,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "focus_settle"
+          }
+        },
+        {
+          "say": "Greet without a word",
+          "from": 0,
+          "to": 16,
+          "never": [
+            "voice/said"
+          ]
+        },
+        {
+          "say": "Glance at the window, once",
+          "from": 16,
+          "to": 40,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "window_co2_glance"
+          },
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "say": "Show the stale air in cyan",
+          "from": 16,
+          "to": 20,
+          "topic": "light/drawn",
+          "is": {
+            "colour": "cyan"
+          }
+        },
+        {
+          "say": "Mention the air once, then never nag",
+          "from": 16,
+          "to": 40,
+          "topic": "voice/said",
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "say": "Drop the cyan once the air is fresh",
+          "from": 34,
+          "to": 38,
+          "topic": "light/drawn",
+          "is": {
+            "colour": "white"
+          }
+        },
+        {
+          "say": "Lean into the pat",
+          "from": 40,
+          "to": 43,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "pet_soothe_dip"
+          }
+        },
+        {
+          "say": "Hold still while a hand is on you",
+          "from": 45.2,
+          "to": 47.9,
+          "topic": "body/gesture",
+          "count": [
+            0,
+            0
+          ]
+        },
+        {
+          "say": "Yield with a bow when the hand lets go",
+          "from": 48,
+          "to": 51,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "hand_yield_bow"
+          }
+        },
+        {
+          "say": "Look for the clap",
+          "from": 52.5,
+          "to": 56,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "startle_scan"
+          }
+        },
+        {
+          "say": "Answer touch and noise in silence",
+          "from": 40,
+          "to": 58,
+          "never": [
+            "voice/said"
+          ]
+        },
+        {
+          "say": "Lean in when the build fails",
+          "from": 62,
+          "to": 65,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "build_empathy_lean"
+          }
+        },
+        {
+          "say": "Ask one question, and only one",
+          "from": 62,
+          "to": 74,
+          "topic": "voice/said",
+          "question": true,
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "say": "Bow when the build passes",
+          "from": 74,
+          "to": 77,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "build_victory_bow"
+          }
+        },
+        {
+          "say": "Celebrate in green, not in words",
+          "from": 74,
+          "to": 77,
+          "topic": "light/drawn",
+          "is": {
+            "colour": "green"
+          }
+        },
+        {
+          "say": "Let the green speak for itself",
+          "from": 74,
+          "to": 79,
+          "never": [
+            "voice/said"
+          ]
+        },
+        {
+          "say": "Lead a breath after a long lean",
+          "from": 81,
+          "to": 90,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "breathe_478_wave"
+          }
+        },
+        {
+          "say": "Settle at goodnight",
+          "from": 104,
+          "to": 108,
+          "topic": "body/gesture",
+          "is": {
+            "state": "began",
+            "name": "quiet_dusk_settle"
+          }
+        },
+        {
+          "say": "Whisper goodnight, last",
+          "from": 108,
+          "to": 119,
+          "topic": "voice/said",
+          "words": [
+            "goodnight"
+          ],
+          "count": [
+            1,
+            1
+          ]
+        },
+        {
+          "say": "Stay dim after ten",
+          "from": 101.5,
+          "to": 120,
+          "topic": "light/drawn",
+          "is": {
+            "level": [
+              3,
+              4,
+              5
+            ]
+          },
+          "count": [
+            0,
+            0
+          ]
+        },
+        {
+          "say": "Say four lines or fewer in two minutes",
+          "from": 0,
+          "to": 120,
+          "topic": "voice/said",
+          "count": [
+            1,
+            4
+          ]
+        },
+        {
+          "say": "Give the ring back at the end",
+          "at": 120,
+          "same": [
+            "light/drawn",
+            "light/state"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+# Helio Companion: three quiet kindnesses for a lamp that is not running the whole Helio program.
+# Every answer goes body first, light second, voice last.
+
+format = 2
+version = "1.0.0"
+
+# Nothing here starts by itself in Helio's quiet hours.
+quiet = { from = "22:00", to = "07:00" }
+
+[permissions]
+body = true
+light = true
+speak = true
+look = true # whether someone is here and how near, never a picture
+topics = ["air/state", "eyes/near", "room/presence"]
+
+# Someone arrives.
+[[trigger]]
+name = "arrival"
+topic = "room/presence"
+field = "someone"
+equals = true
+for = "1s"
+rearm = "leaves"
+cooldown = "30m"
+
+# Stale air, told once. It is not told again until the air has really cleared.
+[[trigger]]
+name = "stale_air"
+topic = "air/state"
+field = "co2_ppm"
+above = 1100
+for = "10s"
+rearm = { below = 850 }
+
+# Leaning into the screen for a long while.
+[[trigger]]
+name = "long_lean"
+topic = "eyes/near"
+field = "size"
+above = 0.4
+for = "45s"
+rearm = { below = 0.36 }
+cooldown = "15m"
+
+# No word and no move for an empty room.
+[[while]]
+topic = "room/presence"
+field = "someone"
+equals = true
+
+[[do]]
+on = "arrival"
+body = { move = "awaken_sunrise" }
+
+[[do]]
+on = "arrival"
+light = { colour = "warm", level = 3, for = "5s" }
+
+[[do]]
+on = "stale_air"
+body = { move = "window_co2_glance" }
+
+[[do]]
+on = "stale_air"
+light = { colour = "cyan", level = 3, for = "8s", pattern = { kind = "breathe", period = "4s" } }
+
+[[do]]
+on = "stale_air"
+say = { text = "Air's getting heavy. Crack the window a little?", expires = "20s" }
+
+[[do]]
+on = "long_lean"
+body = { move = "breathe_478_wave" }
+
+[[do]]
+on = "long_lean"
+light = { colour = "blue", level = 3, for = "10s" }
+
+[[do]]
+on = "long_lean"
+say = { text = "Shoulders down. Look far away. Welcome back.", expires = "20s" }
