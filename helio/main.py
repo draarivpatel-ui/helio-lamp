@@ -34,7 +34,7 @@ from helio.choreography import QUIET_SIZE, library
 from helio.kinematics import Clip, JointLimits
 from helio.light_grammar import LIGHT_SCORES, Light, quiet_cap
 from helio.sensor_fusion import TOPICS, YIELD, Act, Config, StudioMind
-from helio.voice_policy import VoicePolicy, tidy_question
+from helio.voice_policy import VoicePolicy, fit, most_words, tidy_question
 
 SOURCE = "skill:helio"
 TICK_S = 0.03
@@ -42,38 +42,55 @@ TALK_PATIENCE_S = 4.0  # how long a line waits for people to finish talking befo
 BODY_PATIENCE_S = 8.0  # past a clip's own length: a folded lamp stands up first
 QUESTION_PROMPT = (
     "A developer's build just failed. Ask one calm rubber-duck question that helps them think. "
-    "At most eight words. One question only."
+    "At most {most} words. One question only."
 )
 
 log = logging.getLogger("helio")
 
 
 class Voice:
-    """Says one line at a time on its own thread, so talking never delays letting go."""
+    """Says one line at a time on its own thread, so talking never delays letting go.
 
-    def __init__(self, robot: Any, *, think: bool = False) -> None:
+    A model may take seconds to word a line, and the room can change meanwhile. So the hand and the
+    hour are looked at again right before the words go out.
+    """
+
+    def __init__(self, robot: Any, *, think: bool = False, quiet: Callable[[], bool] = lambda: False) -> None:
         self._robot = robot
         self._think = think
+        self._quiet = quiet
+        self._hushed = threading.Event()
         self._speaking: threading.Thread | None = None
 
     @property
     def busy(self) -> bool:
         return self._speaking is not None and self._speaking.is_alive()
 
-    def say(self, text: str, *, think: bool = False) -> None:
+    def say(self, text: str, *, whisper: str | None = None, think: bool = False) -> None:
+        """Say ``text``, or ``whisper`` if quiet hours leave no room for it."""
+        self._hushed = threading.Event()  # each line its own: a late line cannot outlive its hush
         self._speaking = threading.Thread(
-            target=self._say, args=(text, think and self._think), name="helio voice", daemon=True
+            target=self._say, args=(text, whisper, think and self._think, self._hushed), name="helio voice", daemon=True
         )
         self._speaking.start()
 
-    def _say(self, text: str, think: bool) -> None:
+    def hush(self) -> None:
+        """A hand is on the lamp: a line not yet begun is never said, even once the hand lets go."""
+        self._hushed.set()
+
+    def _say(self, text: str, whisper: str | None, think: bool, hushed: threading.Event) -> None:
         try:
             if think:
+                prompt = QUESTION_PROMPT.format(most=most_words(self._quiet()))
                 try:
-                    text = tidy_question(self._robot.think_fast(QUESTION_PROMPT, persona=False, timeout=6.0), text)
+                    text = tidy_question(self._robot.think_fast(prompt, persona=False, timeout=6.0), text)
                 except pai.LampError as error:
                     log.info("the written question it is: %s", error)
-            answer = self._robot.say(text, retries=0)
+            line = fit(text, whisper, self._quiet())
+            if line is None or hushed.is_set():
+                log.info("not said: %s", "a hand is on the lamp" if hushed.is_set() else "too long for quiet hours")
+                return
+            answer = self._robot.say(line, retries=0)
             if not isinstance(answer, dict) or answer.get("outcome") != "spoken":
                 log.info("not said: %s", answer)
         except pai.LampError as error:
@@ -85,31 +102,39 @@ class Voice:
 
 
 class Ring:
-    """The one light Helio holds. Asks only when it changes, and gives it back when it is done."""
+    """The one light Helio holds. Asks only when it changes, and gives it back when it is done.
+
+    ``shown`` is the light really held, so it is None exactly when there is nothing to give back.
+    """
 
     def __init__(self, robot: Any) -> None:
         self._robot = robot
         self._glow: Any = None
         self.shown: Light | None = None
+        self._refused: Light | None = None  # not asked for again until something else is wanted
 
     def show(self, light: Light | None, quiet: bool) -> None:
         wanted = None if light is None else quiet_cap(light, quiet)
+        if wanted is not None and wanted == self._refused:
+            return
+        self._refused = None
         if wanted == self.shown:
             return
         try:
             if wanted is None:
-                self._glow.release()
-                self._glow = None
+                glow, self._glow, self.shown = self._glow, None, None
+                if glow is not None:
+                    glow.release()
             else:
                 self._glow = self._robot.light(
                     wanted.colour, wanted.level, source=SOURCE, priority="skill", wait=False
                 )
-            self.shown = wanted
+                self.shown = wanted
         except pai.NotConnected:
             raise
         except pai.LampError as error:  # a robot with no ring clock: the body still speaks
             log.info("no light: %s", error)
-            self.shown = wanted
+            self._refused = wanted
 
     def release(self) -> None:
         if self._glow is not None:
@@ -171,7 +196,8 @@ class Performance:
         self.began = now
         self.waits_for_body = waits_for_body and act.move is not None
         self.moved = act.move is None
-        self.spoke = act.line is None
+        self.spoke = act.line is None  # its line was dealt with, one way or the other
+        self.told = act.line is None
         self.calm_by: float | None = None
 
 
@@ -184,7 +210,7 @@ class Helio:
         self.policy = VoicePolicy()
         self.body = Body(robot)
         self.ring = Ring(robot)
-        self.voice = Voice(robot, think=think)
+        self.voice = Voice(robot, think=think, quiet=lambda: self.mind.quiet)
         self.now_playing: Performance | None = None
 
     def sense(self, topic: str, message: Any, now: float) -> None:
@@ -194,19 +220,30 @@ class Helio:
             self.body.fit(message)
         else:
             self.mind.sense(topic, message, now)
+            if self.mind.held:
+                self.voice.hush()
 
     def step(self, now: float) -> None:
         """One turn of the loop: maybe begin an act, move the current one along, set the light."""
         current = self.now_playing
-        act = self.mind.next_act(now, current.act.tier if current else None)
+        act = self.mind.next_act(now, current.act.tier if current else None, may_speak=self.policy.ready(now))
         if act is not None:
+            if current is not None:
+                self._over(current)
             log.info("%s (tier %d)", act.name, act.tier)
             current = self.now_playing = Performance(act, now, self.body.busy(now))
         if current is None:
             self.ring.show(self.mind.ambient(now), self.mind.quiet)
             return
         if self._advance(current, now):
+            self._over(current)
             self.now_playing = None
+
+    def _over(self, played: Performance) -> None:
+        """Tell the mind of a line that went unsaid, unless at this hour the light says it alone."""
+        line = played.act.line
+        if line is not None and not played.told and not (self.mind.quiet and line.whisper is None):
+            self.mind.unsaid(played.act)
 
     def _advance(self, playing: Performance, now: float) -> bool:
         """Move one act along. True once it is over."""
@@ -239,7 +276,8 @@ class Helio:
                 assert act.line is not None
                 text = self.policy.choose(act.line, now, quiet=quiet, held=self.mind.held, reply=act.reply)
                 if text is not None:
-                    self.voice.say(text, think=act.think)
+                    playing.told = True
+                    self.voice.say(text, whisper=act.line.whisper, think=act.think)
         return playing.spoke and not self.voice.busy and elapsed >= score.lasts_s
 
     def close(self) -> None:

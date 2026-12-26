@@ -224,6 +224,45 @@ def test_nonsense_limits_fall_back_to_the_conservative_ones(message):
     assert JointLimits.from_body_limits(message) == JointLimits.conservative()
 
 
+NOT_NUMBERS = (math.inf, -math.inf, math.nan, 1e999, 10**400, -(10**400), {"bad": 1}, [[1]], "9", True, None)
+
+
+@pytest.mark.parametrize("value", NOT_NUMBERS, ids=lambda value: str(value)[:12])
+@pytest.mark.parametrize("part", ["min", "max", "home"])
+def test_a_joint_with_a_number_out_of_this_world_keeps_the_conservative_limits(part, value):
+    joint = {"name": "elbow", "min": 1000, "max": 3000, "home": 2000, part: value}
+    assert JointLimits.from_body_limits({"joints": [joint]}) == JointLimits.conservative()
+
+
+@pytest.mark.parametrize("value", NOT_NUMBERS, ids=lambda value: str(value)[:12])
+@pytest.mark.parametrize("side", ["low", "high"])
+def test_a_reach_out_of_this_world_becomes_the_body_own(side, value):
+    joint = {"name": "elbow", "min": 1000, "max": 3000, "home": 2000, "reach": {"low": 90, "high": 90, side: value}}
+    limits = JointLimits.from_body_limits({"joints": [joint]})
+    assert limits.high[4] == -limits.low[4] == pytest.approx(350 * k.DEGREES_PER_COUNT)
+
+
+@pytest.mark.parametrize("name", [{"bad": 1}, ["elbow"], [["elbow"]], 7, None, math.nan, True])
+def test_a_joint_whose_name_is_not_a_name_is_skipped(name):
+    elbow = {"name": "elbow", "min": 1900, "max": 2100, "home": 2000}
+    limits = JointLimits.from_body_limits({"joints": [{**elbow, "name": name, "max": 9}, elbow, {7: 1}, []]})
+    assert limits == JointLimits.from_body_limits({"joints": [elbow]})
+    assert limits.high[4] == pytest.approx(100 * k.DEGREES_PER_COUNT)
+
+
+@pytest.mark.parametrize("value", NOT_NUMBERS, ids=lambda value: str(value)[:12])
+def test_numbers_out_of_this_world_are_refused_as_value_errors(value):
+    for make in (
+        lambda: JointLimits((-1, -1, -1, -1, value), (1,) * 5),
+        lambda: plan([(0.0, HOME), (1.0, (0, 0, 0, 0, value))]),
+        lambda: plan([(value, HOME), (1.0, HOME)]),
+        lambda: plan([(0.0, HOME), (1.0, HOME)], speed_deg_per_s=[value] * 5),
+    ):
+        with pytest.raises(ValueError):
+            make()
+    assert problems(Clip((HOME, (0, 0, 0, 0, value), HOME), 800))
+
+
 def test_conservative_limits_are_inside_the_body_reach():
     limits = JointLimits.conservative()
     for high, counts in zip(limits.high, k.BODY_REACH_COUNTS):

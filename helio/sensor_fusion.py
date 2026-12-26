@@ -6,7 +6,8 @@ lowest tier wins, always, and safety sits below everything else:
     0  body/hand                          a hand on the lamp: let go of everything
     1  controls/pet, controls/touch,      affection first, then a startle
        ears/sudden
-    2  air/state                          stale air, said once until it has cleared
+    2  air/state                          stale air, said once until it has cleared. A line that
+                                          was blocked is owed, and said when the moment is calm
     3  ci/build, voice/heard              the build, and what a person asks for
     4  eyes/near                          leaning in too long
     5  room/presence, sim/clock           arriving, and the light that stays on between acts
@@ -22,6 +23,7 @@ from dataclasses import dataclass, fields
 from enum import IntEnum
 from typing import Any
 
+from helio.kinematics import is_number
 from helio.light_grammar import Light, is_quiet, minutes, pulse
 from helio.voice_policy import LINES, Line, status_line
 
@@ -91,11 +93,12 @@ RELEASED = Act("hand_off", Tier.HAND, "released", "hand_yield_bow", good_for_s=1
 SOOTHE = Act("soothe", Tier.REFLEX, "purr", "pet_soothe_dip", good_for_s=5.0)
 STARTLE = Act("startle", Tier.REFLEX, "startle", "startle_scan", good_for_s=4.0)
 STALE_AIR = Act("stale_air", Tier.AIR, "tide", "window_co2_glance", LINES["air"])
+AIR_LINE = Act("air_line", Tier.AIR, "tide", None, LINES["air"])  # the glance was made, but the line was not said
 PASSED = Act("build_passed", Tier.WORK, "victory", "build_victory_bow", good_for_s=120.0)
 FAILED = Act("build_failed", Tier.WORK, "empathy", "build_empathy_lean", LINES["build_question"], think=True,
              good_for_s=120.0)
-DEEP_WORK = Act("deep_work", Tier.WORK, "focus", "focus_settle")
-BREATHE = Act("breathe_asked", Tier.WORK, "breath", "breathe_478_wave")
+DEEP_WORK = Act("deep_work", Tier.WORK, "focus", "focus_settle", reply=True)
+BREATHE = Act("breathe_asked", Tier.WORK, "breath", "breathe_478_wave", reply=True)
 GOODNIGHT = Act("goodnight", Tier.WORK, "dusk", "quiet_dusk_settle", LINES["goodnight"], reply=True)
 UNSLUMP = Act("unslump", Tier.POSTURE, "breath", "breathe_478_wave", LINES["stretch"])
 
@@ -158,7 +161,9 @@ class StudioMind:
         self.air_high = False
         self.co2_ppm: int | None = None
         self.build: str | None = None
+        self._air_over = False  # above the high mark right now, not only since it was last clear
         self._air_told = False
+        self._air_owed = False
         self._build_seen: tuple[Any, Any] | None = None
         self._here_since: float | None = None
         self._was_away = True
@@ -188,12 +193,12 @@ class StudioMind:
         if reader is not None and isinstance(message, Mapping):
             reader(message, now)
 
-    def next_act(self, now: float, playing: Tier | None = None) -> Act | None:
+    def next_act(self, now: float, playing: Tier | None = None, *, may_speak: bool = True) -> Act | None:
         """The act to begin now, or None.
 
         While something is playing only a strictly lower tier may cut in. The others wait their
         turn and are forgotten once they are stale. While a hand holds the lamp nothing begins
-        but the yield itself.
+        but the yield itself. An owed line also waits for ``may_speak``, the voice's budget.
         """
         self._notice(now)
         self._waiting = {
@@ -202,6 +207,7 @@ class StudioMind:
         ready = [
             each for each in self._waiting.values()
             if (playing is None or each.act.tier < playing) and self._may_begin(each.act)
+            and (each.act is not AIR_LINE or (playing is None and may_speak and self._is_calm(now)))
         ]
         if not ready:
             return None
@@ -209,6 +215,11 @@ class StudioMind:
         del self._waiting[chosen.name]
         self._began(chosen, now)
         return chosen
+
+    def unsaid(self, act: Act) -> None:
+        """The runtime's word that an act ended before its line. Only stale air is worth another try."""
+        if act.tier is Tier.AIR and self.air_high:
+            self._air_owed = True
 
     def ambient(self, now: float) -> Light | None:
         """The light between acts. None gives the ring back to the person's own setting."""
@@ -231,11 +242,18 @@ class StudioMind:
             return True
         return self.present and not self.resting
 
+    def _is_calm(self, now: float) -> bool:
+        return not self.room_is_talking(now) and now - self._petted_at >= self.config.pet_covers_s
+
     def _began(self, act: Act, now: float) -> None:
         if act is STALE_AIR:
             self._air_told = True
+        elif act is AIR_LINE:
+            self._air_owed = False
         elif act is DEEP_WORK:
-            self.focused = True
+            self.resting, self.focused = False, True
+        elif act is BREATHE:
+            self.resting = False
         elif act is GOODNIGHT:
             self.resting, self.focused = True, False
         elif act is STARTLE:
@@ -256,6 +274,8 @@ class StudioMind:
             self._ask(ARRIVAL, now)
         if self.air_high and not self._air_told and self.present:
             self._ask(STALE_AIR, now)
+        elif self._air_owed and self._air_over and self.present:
+            self._ask(AIR_LINE, now)
         hold = self.config.slump_hold_s * (2 if self.focused else 1)
         if (
             self._slump_since is not None
@@ -304,6 +324,8 @@ class StudioMind:
             return
         if self.held or self.resting or self._own_voice:
             return
+        if not self.present or self._here_since is None:
+            return  # nobody is there to look up for: an empty room stays still
         if now - self._petted_at < self.config.pet_covers_s or now - self._startled_at < self.config.startle_rest_s:
             return
         self._ask(STARTLE, now)
@@ -319,10 +341,13 @@ class StudioMind:
         if ppm is None or ppm <= 0:
             return
         self.co2_ppm = int(ppm)
-        if ppm > self.config.co2_high_ppm:
+        self._air_over = ppm > self.config.co2_high_ppm
+        if self._air_over:
             self.air_high = True
-        elif ppm < self.config.co2_clear_ppm:
-            self.air_high = self._air_told = False
+            return
+        self._waiting.pop(AIR_LINE.name, None)  # already getting better: no need to say it now
+        if ppm < self.config.co2_clear_ppm:
+            self.air_high = self._air_told = self._air_owed = False
             self._waiting.pop(STALE_AIR.name, None)
 
     # Tier 3.
@@ -381,6 +406,7 @@ class StudioMind:
                 self.present = True
             return
         self._here_since = None
+        self._waiting.pop(STARTLE.name, None)
         gone_s = _number(message.get("nobody_s")) or 0.0
         if gone_s >= self.config.away_s:
             self._was_away = True
@@ -400,4 +426,4 @@ class StudioMind:
 
 
 def _number(value: Any) -> float | None:
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+    return value if is_number(value) else None

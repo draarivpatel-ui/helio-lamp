@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import itertools
+import json
+import math
 
 import pytest
 from conftest import DAY, NIGHT
@@ -10,11 +12,15 @@ from conftest import DAY, NIGHT
 from helio.choreography import MOVE_NAMES
 from helio.light_grammar import LIGHT_SCORES, Light
 from helio.sensor_fusion import (
-    ARRIVAL, BREATHE, DEEP_WORK, FAILED, GOODNIGHT, PASSED, RELEASED, SOOTHE, STALE_AIR, STARTLE, TOPICS, UNSLUMP,
+    AIR_LINE, ARRIVAL, BREATHE, DEEP_WORK, FAILED, GOODNIGHT, PASSED, RELEASED, SOOTHE, STALE_AIR, STARTLE, TOPICS, UNSLUMP,
     YIELD, Config, StudioMind, Tier, intent,
 )
 
-ACTS = (ARRIVAL, YIELD, RELEASED, SOOTHE, STARTLE, STALE_AIR, PASSED, FAILED, DEEP_WORK, BREATHE, GOODNIGHT, UNSLUMP)
+ACTS = (AIR_LINE, ARRIVAL, YIELD, RELEASED, SOOTHE, STARTLE, STALE_AIR, PASSED, FAILED, DEEP_WORK, BREATHE, GOODNIGHT, UNSLUMP)
+
+
+# What a sensor or a careless server can put where a number belongs.
+NOT_NUMBERS = (math.inf, -math.inf, math.nan, json.loads("1e999"), 10**400, -(10**400), {"bad": 1}, [[1200]], "1e999")
 
 
 def mind(minute=DAY, **config) -> StudioMind:
@@ -196,6 +202,26 @@ def test_a_noisy_room_startles_it_once():
     assert got.count(STARTLE) == 2  # at 10 s, and after the 8 second rest
 
 
+@pytest.mark.parametrize("nobody_s", [None, 0, 30])
+def test_an_empty_room_is_never_startled(nobody_s):
+    each = present()
+    clap(each, 10.0)  # a door shut on the way out
+    each.sense("room/presence", {"someone": False, "nobody_s": nobody_s}, 10.1)
+    for turn in range(30):
+        assert each.next_act(10.2 + 10 * turn) is None
+        clap(each, 20.2 + 10 * turn)
+    each.sense("room/presence", {"someone": True}, 400.0)
+    each.next_act(402.0)
+    clap(each, 403.0)
+    assert each.next_act(403.0) is STARTLE  # and it still looks up when somebody is there
+
+
+def test_a_room_never_seen_to_hold_anyone_is_not_startled():
+    each = mind()
+    clap(each, 1.0)
+    assert each.next_act(1.0) is None
+
+
 def test_its_own_voice_does_not_startle_it():
     each = present()
     each.sense("ears/level", {"own_voice": True, "level_db": -10, "floor_db": -60}, 10.0)
@@ -236,7 +262,23 @@ def test_stale_air_waits_for_someone_to_tell():
     assert each.next_act(6.6) is ARRIVAL
 
 
-@pytest.mark.parametrize("ppm", [None, "1500", -1, 0, float("nan"), True])
+def test_an_unsaid_air_line_is_owed_until_the_moment_is_calm():
+    each = present()
+    air(each, 1200, 10.0)
+    assert each.next_act(10.0) is STALE_AIR
+    each.unsaid(STALE_AIR)
+    pet(each, 11.0)
+    assert each.next_act(11.0) is SOOTHE
+    assert each.next_act(12.9) is None  # still being petted
+    each.sense("ears/level", {"level_db": -20, "floor_db": -60}, 13.0)
+    assert each.next_act(13.5) is None  # someone is talking
+    assert each.next_act(14.0, may_speak=False) is None  # it spoke a moment ago
+    assert each.next_act(14.0, Tier.WORK) is None  # it cuts nothing short
+    assert each.next_act(14.0) is AIR_LINE
+    assert each.next_act(14.1) is None
+
+
+@pytest.mark.parametrize("ppm", [None, "1500", -1, 0, float("nan"), True, *NOT_NUMBERS])
 def test_a_broken_reading_changes_nothing(ppm):
     each = present()
     air(each, ppm, 10.0)
@@ -306,6 +348,25 @@ def test_status_answers_with_what_it_last_read():
     say(each, "Helio, status", 10.0)
     act = each.next_act(10.0)
     assert act.name == "status" and act.line.text == "Air is good. Build is running."
+
+
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.parametrize("text, act", [("Helio, breathe", BREATHE), ("Helio, deep work", DEEP_WORK)])
+def test_an_explicit_request_wakes_it_from_goodnight(text, act, seen):
+    each = present()
+    say(each, "goodnight helio", 10.0)
+    assert each.next_act(10.0) is GOODNIGHT and each.resting
+    if not seen:  # the light is out, and the camera loses them
+        each.sense("room/presence", {"someone": False, "nobody_s": 30}, 50.0)
+    say(each, text, 60.0)
+    assert each.next_act(60.0) is act and not each.resting
+
+
+def test_goodnight_said_last_has_the_last_word():
+    each = present()
+    say(each, "breathe", 10.0)
+    say(each, "goodnight", 10.1)
+    assert [each.next_act(10.2), each.next_act(10.3)] == [BREATHE, GOODNIGHT] and each.resting
 
 
 def test_goodnight_rests_until_someone_comes_back():
@@ -414,6 +475,24 @@ def test_no_message_can_break_it(topic):
         each.sense(topic, message, float(at))
         each.next_act(float(at))
         each.ambient(float(at))
+
+
+@pytest.mark.parametrize("value", NOT_NUMBERS, ids=lambda value: str(value)[:12])
+def test_no_number_out_of_this_world_can_break_it(value):
+    each = present()
+    fields = ("co2_ppm", "size", "peak_db", "floor_db", "level_db", "nobody_s", "pm25", "temp_c", "humidity", "time")
+    for at, topic in enumerate(TOPICS, start=10):
+        for wrong in fields:
+            sound = {"co2_ppm": 700, "size": 0.1, "peak_db": -60, "floor_db": -60, "level_db": -60}
+            each.sense(topic, {**sound, wrong: value, "someone": topic == "room/presence" and wrong != "nobody_s"}, at)
+            each.next_act(float(at))
+            each.ambient(float(at))
+    assert each.co2_ppm == 700 and not each.air_high and each.present
+
+
+@pytest.mark.parametrize("value", NOT_NUMBERS, ids=lambda value: str(value)[:12])
+def test_facts_out_of_this_world_are_ignored(value):
+    assert Config.from_facts({"helio": {"slump_hold_s": value, 7: 1, (1, 2): 3}}) == Config()
 
 
 def test_facts_tune_known_numbers_only():

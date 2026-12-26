@@ -1,7 +1,7 @@
 """Voice last: what Helio may say, how short it is, and when it keeps quiet instead.
 
 Helio speaks only after its body and its light have made the point. A line is at most eight
-words. In quiet hours it is at most four. The SDK's pai.say takes no volume, so a whisper here
+words. In quiet hours it is at most four, whoever worded it. The SDK's pai.say takes no volume, so a whisper here
 means fewer words and nothing said unprompted that a light can say, not a quieter speaker.
 """
 
@@ -60,14 +60,27 @@ class VoicePolicy:
         if text is None:
             return None
         if not reply:
-            while self._spoken and now - self._spoken[0] >= 3600.0:
-                self._spoken.popleft()
-            if self._spoken and now - self._spoken[-1] < self.gap_s:
-                return None
-            if len(self._spoken) >= self.most_an_hour:
+            if not self.ready(now):
                 return None
             self._spoken.append(now)
         return text
+
+    def ready(self, now: float) -> bool:
+        """Whether the budget has room for a line nobody asked for."""
+        while self._spoken and now - self._spoken[0] >= 3600.0:
+            self._spoken.popleft()
+        if self._spoken and now - self._spoken[-1] < self.gap_s:
+            return False
+        return len(self._spoken) < self.most_an_hour
+
+
+def most_words(quiet: bool) -> int:
+    return MOST_WHISPER_WORDS if quiet else MOST_WORDS
+
+
+def fit(text: str, whisper: str | None, quiet: bool) -> str | None:
+    """The last gate before speech: ``text`` if it is short enough for this hour, else its whisper."""
+    return text if words(text) <= most_words(quiet) else whisper
 
 
 def status_line(co2_ppm: int | None, air_high: bool, build: str | None) -> Line:

@@ -57,6 +57,7 @@ class FakeRobot:
         self.say_error: Exception | None = None
         self.think_error: Exception | None = None
         self.thought = "What did the last commit touch?"
+        self.while_thinking = lambda: None  # what happens in the room as the model answers
         self.thoughts = 0
         self.speaking = threading.Event()
         self.speaking.set()  # cleared by a test that wants a line to take a while
@@ -86,6 +87,7 @@ class FakeRobot:
 
     def think_fast(self, prompt, **options):
         self.thoughts += 1
+        self.while_thinking()
         if self.think_error:
             raise self.think_error
         return self.thought

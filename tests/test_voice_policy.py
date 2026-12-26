@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from helio.voice_policy import LINES, MOST_WHISPER_WORDS, MOST_WORDS, Line, VoicePolicy, status_line, tidy_question, words
+from helio.voice_policy import LINES, MOST_WHISPER_WORDS, MOST_WORDS, Line, VoicePolicy, fit, status_line, tidy_question, words
 
 HELLO = Line("Hello there.", "Hello.")
 
@@ -37,6 +37,19 @@ def test_night_uses_the_whisper():
 
 def test_night_drops_a_line_with_no_whisper():
     assert VoicePolicy().choose(LINES["air"], 0, quiet=True, held=False) is None
+
+
+@pytest.mark.parametrize("quiet, text, said", [
+    (False, "one two three four five six seven eight", "one two three four five six seven eight"),
+    (True, "one two three four five six seven eight", "Hush."), (True, "one two three four", "one two three four"),
+    (True, "one two three four five", "Hush."), (False, "one two three four five six seven eight nine", "Hush."),
+])
+def test_the_last_gate_holds_any_text_to_the_hour(quiet, text, said):
+    assert fit(text, "Hush.", quiet) == said
+
+
+def test_the_last_gate_says_nothing_when_there_is_no_whisper():
+    assert fit("one two three four five", None, True) is None
 
 
 def test_lines_keep_a_gap():

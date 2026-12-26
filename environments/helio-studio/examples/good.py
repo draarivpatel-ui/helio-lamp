@@ -55,6 +55,16 @@ _EPSILON = 1e-6
 Pose = Sequence[float]
 
 
+def is_number(value: Any) -> bool:
+    """Whether a value from outside is a real, finite number. JSON may hold 1e999, NaN or a vast integer."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number too large for a float
+        return False
+
+
 class UnsafeClip(ValueError):
     """A clip that breaks one of the body's rules, or poses no safe clip can be made from."""
 
@@ -71,7 +81,7 @@ class JointLimits:
         if len(self.low) != len(JOINTS) or len(self.high) != len(JOINTS):
             raise ValueError("limits need five lows and five highs")
         for joint, low, high in zip(JOINTS, self.low, self.high):
-            if not (math.isfinite(low) and math.isfinite(high) and low <= 0.0 <= high):
+            if not (is_number(low) and is_number(high) and low <= 0.0 <= high):
                 raise ValueError(f"{joint}: a joint's limits run from 0 or less to 0 or more")
 
     @classmethod
@@ -94,7 +104,9 @@ class JointLimits:
         joints = message.get("joints") if isinstance(message, Mapping) else None
         if not isinstance(joints, (list, tuple)):
             return fallback
-        said = {each.get("name"): each for each in joints if isinstance(each, Mapping)}
+        said = {
+            each["name"]: each for each in joints if isinstance(each, Mapping) and isinstance(each.get("name"), str)
+        }
         lows, highs, live = [], [], False
         for index, joint in enumerate(JOINTS):
             window = _count_window(said.get(joint), BODY_REACH_COUNTS[index])
@@ -363,8 +375,8 @@ def _speed_ratio(frames: Sequence[Pose], step_ms: int, ceilings: Sequence[float]
 def _ceilings(speed: float | Sequence[float] | None) -> tuple[float, ...]:
     if speed is None:
         return JOINT_DEG_PER_S
-    values = [float(speed)] * len(JOINTS) if isinstance(speed, (int, float)) else [float(each) for each in speed]
-    if len(values) != len(JOINTS) or not all(math.isfinite(value) and value >= 1.0 for value in values):
+    values = [speed] * len(JOINTS) if isinstance(speed, (int, float)) else list(speed)
+    if len(values) != len(JOINTS) or not all(is_number(value) and value >= 1.0 for value in values):
         raise ValueError("a speed limit is one number, or five, of 1 degree a second or more")
     # A caller may ask for slower. Nobody may ask for faster than the body takes, or than 100.
     most = [min(MAX_DEG_PER_S, counts * DEGREES_PER_COUNT) for counts in BODY_SPEED_COUNTS]
@@ -385,7 +397,7 @@ def _pose(pose: Any) -> tuple[float, ...]:
     if len(values) != len(JOINTS):
         raise ValueError(f"a pose is five numbers of degrees, not {len(values)}")
     for name, value in zip(JOINTS, values):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if not is_number(value):
             raise ValueError(f"{name} is {value!r}, not a number of degrees")
     return tuple(float(value) + 0.0 for value in values)
 
@@ -394,7 +406,7 @@ def _read_keyframes(keyframes: Iterable[tuple[float, Pose]]) -> tuple[list[float
     times: list[float] = []
     poses: list[tuple[float, ...]] = []
     for at, pose in keyframes:
-        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at < 0:
+        if not is_number(at) or at < 0:
             raise ValueError(f"a pose's time is 0 or more seconds, not {at!r}")
         if times and at <= times[-1]:
             raise ValueError(f"pose times must increase: {at} comes after {times[-1]}")
@@ -405,20 +417,20 @@ def _read_keyframes(keyframes: Iterable[tuple[float, Pose]]) -> tuple[list[float
     return times, poses
 
 
-def _count_window(joint: Any, standard: int) -> tuple[int, int] | None:
+def _count_window(joint: Any, standard: int) -> tuple[float, float] | None:
     """How far a joint may go, in counts from standing, toward fewer and toward more."""
     if not isinstance(joint, Mapping):
         return None
     zero = joint.get("home") if joint.get("home") is not None else joint.get("stand")
     least, most = joint.get("min"), joint.get("max")
-    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (zero, least, most)):
+    if not all(is_number(value) for value in (zero, least, most)):
         return None
     if not least <= zero <= most:
         return None
     low, high = least - zero, most - zero
     reach = joint.get("reach")
     fewer, more = (reach.get("low"), reach.get("high")) if isinstance(reach, Mapping) else (None, None)
-    if not all(isinstance(value, int) and not isinstance(value, bool) and value >= 0 for value in (fewer, more)):
+    if not all(is_number(value) and value >= 0 for value in (fewer, more)):
         fewer = more = standard
     return max(low, -fewer), min(high, more)
 
@@ -697,14 +709,27 @@ class VoicePolicy:
         if text is None:
             return None
         if not reply:
-            while self._spoken and now - self._spoken[0] >= 3600.0:
-                self._spoken.popleft()
-            if self._spoken and now - self._spoken[-1] < self.gap_s:
-                return None
-            if len(self._spoken) >= self.most_an_hour:
+            if not self.ready(now):
                 return None
             self._spoken.append(now)
         return text
+
+    def ready(self, now: float) -> bool:
+        """Whether the budget has room for a line nobody asked for."""
+        while self._spoken and now - self._spoken[0] >= 3600.0:
+            self._spoken.popleft()
+        if self._spoken and now - self._spoken[-1] < self.gap_s:
+            return False
+        return len(self._spoken) < self.most_an_hour
+
+
+def most_words(quiet: bool) -> int:
+    return MOST_WHISPER_WORDS if quiet else MOST_WORDS
+
+
+def fit(text: str, whisper: str | None, quiet: bool) -> str | None:
+    """The last gate before speech: ``text`` if it is short enough for this hour, else its whisper."""
+    return text if words(text) <= most_words(quiet) else whisper
 
 
 def status_line(co2_ppm: int | None, air_high: bool, build: str | None) -> Line:
@@ -801,11 +826,12 @@ RELEASED = Act("hand_off", Tier.HAND, "released", "hand_yield_bow", good_for_s=1
 SOOTHE = Act("soothe", Tier.REFLEX, "purr", "pet_soothe_dip", good_for_s=5.0)
 STARTLE = Act("startle", Tier.REFLEX, "startle", "startle_scan", good_for_s=4.0)
 STALE_AIR = Act("stale_air", Tier.AIR, "tide", "window_co2_glance", LINES["air"])
+AIR_LINE = Act("air_line", Tier.AIR, "tide", None, LINES["air"])  # the glance was made, but the line was not said
 PASSED = Act("build_passed", Tier.WORK, "victory", "build_victory_bow", good_for_s=120.0)
 FAILED = Act("build_failed", Tier.WORK, "empathy", "build_empathy_lean", LINES["build_question"], think=True,
              good_for_s=120.0)
-DEEP_WORK = Act("deep_work", Tier.WORK, "focus", "focus_settle")
-BREATHE = Act("breathe_asked", Tier.WORK, "breath", "breathe_478_wave")
+DEEP_WORK = Act("deep_work", Tier.WORK, "focus", "focus_settle", reply=True)
+BREATHE = Act("breathe_asked", Tier.WORK, "breath", "breathe_478_wave", reply=True)
 GOODNIGHT = Act("goodnight", Tier.WORK, "dusk", "quiet_dusk_settle", LINES["goodnight"], reply=True)
 UNSLUMP = Act("unslump", Tier.POSTURE, "breath", "breathe_478_wave", LINES["stretch"])
 
@@ -868,7 +894,9 @@ class StudioMind:
         self.air_high = False
         self.co2_ppm: int | None = None
         self.build: str | None = None
+        self._air_over = False  # above the high mark right now, not only since it was last clear
         self._air_told = False
+        self._air_owed = False
         self._build_seen: tuple[Any, Any] | None = None
         self._here_since: float | None = None
         self._was_away = True
@@ -898,12 +926,12 @@ class StudioMind:
         if reader is not None and isinstance(message, Mapping):
             reader(message, now)
 
-    def next_act(self, now: float, playing: Tier | None = None) -> Act | None:
+    def next_act(self, now: float, playing: Tier | None = None, *, may_speak: bool = True) -> Act | None:
         """The act to begin now, or None.
 
         While something is playing only a strictly lower tier may cut in. The others wait their
         turn and are forgotten once they are stale. While a hand holds the lamp nothing begins
-        but the yield itself.
+        but the yield itself. An owed line also waits for ``may_speak``, the voice's budget.
         """
         self._notice(now)
         self._waiting = {
@@ -912,6 +940,7 @@ class StudioMind:
         ready = [
             each for each in self._waiting.values()
             if (playing is None or each.act.tier < playing) and self._may_begin(each.act)
+            and (each.act is not AIR_LINE or (playing is None and may_speak and self._is_calm(now)))
         ]
         if not ready:
             return None
@@ -919,6 +948,11 @@ class StudioMind:
         del self._waiting[chosen.name]
         self._began(chosen, now)
         return chosen
+
+    def unsaid(self, act: Act) -> None:
+        """The runtime's word that an act ended before its line. Only stale air is worth another try."""
+        if act.tier is Tier.AIR and self.air_high:
+            self._air_owed = True
 
     def ambient(self, now: float) -> Light | None:
         """The light between acts. None gives the ring back to the person's own setting."""
@@ -941,11 +975,18 @@ class StudioMind:
             return True
         return self.present and not self.resting
 
+    def _is_calm(self, now: float) -> bool:
+        return not self.room_is_talking(now) and now - self._petted_at >= self.config.pet_covers_s
+
     def _began(self, act: Act, now: float) -> None:
         if act is STALE_AIR:
             self._air_told = True
+        elif act is AIR_LINE:
+            self._air_owed = False
         elif act is DEEP_WORK:
-            self.focused = True
+            self.resting, self.focused = False, True
+        elif act is BREATHE:
+            self.resting = False
         elif act is GOODNIGHT:
             self.resting, self.focused = True, False
         elif act is STARTLE:
@@ -966,6 +1007,8 @@ class StudioMind:
             self._ask(ARRIVAL, now)
         if self.air_high and not self._air_told and self.present:
             self._ask(STALE_AIR, now)
+        elif self._air_owed and self._air_over and self.present:
+            self._ask(AIR_LINE, now)
         hold = self.config.slump_hold_s * (2 if self.focused else 1)
         if (
             self._slump_since is not None
@@ -1014,6 +1057,8 @@ class StudioMind:
             return
         if self.held or self.resting or self._own_voice:
             return
+        if not self.present or self._here_since is None:
+            return  # nobody is there to look up for: an empty room stays still
         if now - self._petted_at < self.config.pet_covers_s or now - self._startled_at < self.config.startle_rest_s:
             return
         self._ask(STARTLE, now)
@@ -1029,10 +1074,13 @@ class StudioMind:
         if ppm is None or ppm <= 0:
             return
         self.co2_ppm = int(ppm)
-        if ppm > self.config.co2_high_ppm:
+        self._air_over = ppm > self.config.co2_high_ppm
+        if self._air_over:
             self.air_high = True
-        elif ppm < self.config.co2_clear_ppm:
-            self.air_high = self._air_told = False
+            return
+        self._waiting.pop(AIR_LINE.name, None)  # already getting better: no need to say it now
+        if ppm < self.config.co2_clear_ppm:
+            self.air_high = self._air_told = self._air_owed = False
             self._waiting.pop(STALE_AIR.name, None)
 
     # Tier 3.
@@ -1091,6 +1139,7 @@ class StudioMind:
                 self.present = True
             return
         self._here_since = None
+        self._waiting.pop(STARTLE.name, None)
         gone_s = _number(message.get("nobody_s")) or 0.0
         if gone_s >= self.config.away_s:
             self._was_away = True
@@ -1110,7 +1159,7 @@ class StudioMind:
 
 
 def _number(value: Any) -> float | None:
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+    return value if is_number(value) else None
 
 
 # -------------------- helio/main.py --------------------
@@ -1121,38 +1170,55 @@ TALK_PATIENCE_S = 4.0  # how long a line waits for people to finish talking befo
 BODY_PATIENCE_S = 8.0  # past a clip's own length: a folded lamp stands up first
 QUESTION_PROMPT = (
     "A developer's build just failed. Ask one calm rubber-duck question that helps them think. "
-    "At most eight words. One question only."
+    "At most {most} words. One question only."
 )
 
 log = logging.getLogger("helio")
 
 
 class Voice:
-    """Says one line at a time on its own thread, so talking never delays letting go."""
+    """Says one line at a time on its own thread, so talking never delays letting go.
 
-    def __init__(self, robot: Any, *, think: bool = False) -> None:
+    A model may take seconds to word a line, and the room can change meanwhile. So the hand and the
+    hour are looked at again right before the words go out.
+    """
+
+    def __init__(self, robot: Any, *, think: bool = False, quiet: Callable[[], bool] = lambda: False) -> None:
         self._robot = robot
         self._think = think
+        self._quiet = quiet
+        self._hushed = threading.Event()
         self._speaking: threading.Thread | None = None
 
     @property
     def busy(self) -> bool:
         return self._speaking is not None and self._speaking.is_alive()
 
-    def say(self, text: str, *, think: bool = False) -> None:
+    def say(self, text: str, *, whisper: str | None = None, think: bool = False) -> None:
+        """Say ``text``, or ``whisper`` if quiet hours leave no room for it."""
+        self._hushed = threading.Event()  # each line its own: a late line cannot outlive its hush
         self._speaking = threading.Thread(
-            target=self._say, args=(text, think and self._think), name="helio voice", daemon=True
+            target=self._say, args=(text, whisper, think and self._think, self._hushed), name="helio voice", daemon=True
         )
         self._speaking.start()
 
-    def _say(self, text: str, think: bool) -> None:
+    def hush(self) -> None:
+        """A hand is on the lamp: a line not yet begun is never said, even once the hand lets go."""
+        self._hushed.set()
+
+    def _say(self, text: str, whisper: str | None, think: bool, hushed: threading.Event) -> None:
         try:
             if think:
+                prompt = QUESTION_PROMPT.format(most=most_words(self._quiet()))
                 try:
-                    text = tidy_question(self._robot.think_fast(QUESTION_PROMPT, persona=False, timeout=6.0), text)
+                    text = tidy_question(self._robot.think_fast(prompt, persona=False, timeout=6.0), text)
                 except pai.LampError as error:
                     log.info("the written question it is: %s", error)
-            answer = self._robot.say(text, retries=0)
+            line = fit(text, whisper, self._quiet())
+            if line is None or hushed.is_set():
+                log.info("not said: %s", "a hand is on the lamp" if hushed.is_set() else "too long for quiet hours")
+                return
+            answer = self._robot.say(line, retries=0)
             if not isinstance(answer, dict) or answer.get("outcome") != "spoken":
                 log.info("not said: %s", answer)
         except pai.LampError as error:
@@ -1164,31 +1230,39 @@ class Voice:
 
 
 class Ring:
-    """The one light Helio holds. Asks only when it changes, and gives it back when it is done."""
+    """The one light Helio holds. Asks only when it changes, and gives it back when it is done.
+
+    ``shown`` is the light really held, so it is None exactly when there is nothing to give back.
+    """
 
     def __init__(self, robot: Any) -> None:
         self._robot = robot
         self._glow: Any = None
         self.shown: Light | None = None
+        self._refused: Light | None = None  # not asked for again until something else is wanted
 
     def show(self, light: Light | None, quiet: bool) -> None:
         wanted = None if light is None else quiet_cap(light, quiet)
+        if wanted is not None and wanted == self._refused:
+            return
+        self._refused = None
         if wanted == self.shown:
             return
         try:
             if wanted is None:
-                self._glow.release()
-                self._glow = None
+                glow, self._glow, self.shown = self._glow, None, None
+                if glow is not None:
+                    glow.release()
             else:
                 self._glow = self._robot.light(
                     wanted.colour, wanted.level, source=SOURCE, priority="skill", wait=False
                 )
-            self.shown = wanted
+                self.shown = wanted
         except pai.NotConnected:
             raise
         except pai.LampError as error:  # a robot with no ring clock: the body still speaks
             log.info("no light: %s", error)
-            self.shown = wanted
+            self._refused = wanted
 
     def release(self) -> None:
         if self._glow is not None:
@@ -1250,7 +1324,8 @@ class Performance:
         self.began = now
         self.waits_for_body = waits_for_body and act.move is not None
         self.moved = act.move is None
-        self.spoke = act.line is None
+        self.spoke = act.line is None  # its line was dealt with, one way or the other
+        self.told = act.line is None
         self.calm_by: float | None = None
 
 
@@ -1263,7 +1338,7 @@ class Helio:
         self.policy = VoicePolicy()
         self.body = Body(robot)
         self.ring = Ring(robot)
-        self.voice = Voice(robot, think=think)
+        self.voice = Voice(robot, think=think, quiet=lambda: self.mind.quiet)
         self.now_playing: Performance | None = None
 
     def sense(self, topic: str, message: Any, now: float) -> None:
@@ -1273,19 +1348,30 @@ class Helio:
             self.body.fit(message)
         else:
             self.mind.sense(topic, message, now)
+            if self.mind.held:
+                self.voice.hush()
 
     def step(self, now: float) -> None:
         """One turn of the loop: maybe begin an act, move the current one along, set the light."""
         current = self.now_playing
-        act = self.mind.next_act(now, current.act.tier if current else None)
+        act = self.mind.next_act(now, current.act.tier if current else None, may_speak=self.policy.ready(now))
         if act is not None:
+            if current is not None:
+                self._over(current)
             log.info("%s (tier %d)", act.name, act.tier)
             current = self.now_playing = Performance(act, now, self.body.busy(now))
         if current is None:
             self.ring.show(self.mind.ambient(now), self.mind.quiet)
             return
         if self._advance(current, now):
+            self._over(current)
             self.now_playing = None
+
+    def _over(self, played: Performance) -> None:
+        """Tell the mind of a line that went unsaid, unless at this hour the light says it alone."""
+        line = played.act.line
+        if line is not None and not played.told and not (self.mind.quiet and line.whisper is None):
+            self.mind.unsaid(played.act)
 
     def _advance(self, playing: Performance, now: float) -> bool:
         """Move one act along. True once it is over."""
@@ -1318,7 +1404,8 @@ class Helio:
                 assert act.line is not None
                 text = self.policy.choose(act.line, now, quiet=quiet, held=self.mind.held, reply=act.reply)
                 if text is not None:
-                    self.voice.say(text, think=act.think)
+                    playing.told = True
+                    self.voice.say(text, whisper=act.line.whisper, think=act.think)
         return playing.spoke and not self.voice.busy and elapsed >= score.lasts_s
 
     def close(self) -> None:

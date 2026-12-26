@@ -51,6 +51,16 @@ _EPSILON = 1e-6
 Pose = Sequence[float]
 
 
+def is_number(value: Any) -> bool:
+    """Whether a value from outside is a real, finite number. JSON may hold 1e999, NaN or a vast integer."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number too large for a float
+        return False
+
+
 class UnsafeClip(ValueError):
     """A clip that breaks one of the body's rules, or poses no safe clip can be made from."""
 
@@ -67,7 +77,7 @@ class JointLimits:
         if len(self.low) != len(JOINTS) or len(self.high) != len(JOINTS):
             raise ValueError("limits need five lows and five highs")
         for joint, low, high in zip(JOINTS, self.low, self.high):
-            if not (math.isfinite(low) and math.isfinite(high) and low <= 0.0 <= high):
+            if not (is_number(low) and is_number(high) and low <= 0.0 <= high):
                 raise ValueError(f"{joint}: a joint's limits run from 0 or less to 0 or more")
 
     @classmethod
@@ -90,7 +100,9 @@ class JointLimits:
         joints = message.get("joints") if isinstance(message, Mapping) else None
         if not isinstance(joints, (list, tuple)):
             return fallback
-        said = {each.get("name"): each for each in joints if isinstance(each, Mapping)}
+        said = {
+            each["name"]: each for each in joints if isinstance(each, Mapping) and isinstance(each.get("name"), str)
+        }
         lows, highs, live = [], [], False
         for index, joint in enumerate(JOINTS):
             window = _count_window(said.get(joint), BODY_REACH_COUNTS[index])
@@ -359,8 +371,8 @@ def _speed_ratio(frames: Sequence[Pose], step_ms: int, ceilings: Sequence[float]
 def _ceilings(speed: float | Sequence[float] | None) -> tuple[float, ...]:
     if speed is None:
         return JOINT_DEG_PER_S
-    values = [float(speed)] * len(JOINTS) if isinstance(speed, (int, float)) else [float(each) for each in speed]
-    if len(values) != len(JOINTS) or not all(math.isfinite(value) and value >= 1.0 for value in values):
+    values = [speed] * len(JOINTS) if isinstance(speed, (int, float)) else list(speed)
+    if len(values) != len(JOINTS) or not all(is_number(value) and value >= 1.0 for value in values):
         raise ValueError("a speed limit is one number, or five, of 1 degree a second or more")
     # A caller may ask for slower. Nobody may ask for faster than the body takes, or than 100.
     most = [min(MAX_DEG_PER_S, counts * DEGREES_PER_COUNT) for counts in BODY_SPEED_COUNTS]
@@ -381,7 +393,7 @@ def _pose(pose: Any) -> tuple[float, ...]:
     if len(values) != len(JOINTS):
         raise ValueError(f"a pose is five numbers of degrees, not {len(values)}")
     for name, value in zip(JOINTS, values):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if not is_number(value):
             raise ValueError(f"{name} is {value!r}, not a number of degrees")
     return tuple(float(value) + 0.0 for value in values)
 
@@ -390,7 +402,7 @@ def _read_keyframes(keyframes: Iterable[tuple[float, Pose]]) -> tuple[list[float
     times: list[float] = []
     poses: list[tuple[float, ...]] = []
     for at, pose in keyframes:
-        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at < 0:
+        if not is_number(at) or at < 0:
             raise ValueError(f"a pose's time is 0 or more seconds, not {at!r}")
         if times and at <= times[-1]:
             raise ValueError(f"pose times must increase: {at} comes after {times[-1]}")
@@ -401,19 +413,19 @@ def _read_keyframes(keyframes: Iterable[tuple[float, Pose]]) -> tuple[list[float
     return times, poses
 
 
-def _count_window(joint: Any, standard: int) -> tuple[int, int] | None:
+def _count_window(joint: Any, standard: int) -> tuple[float, float] | None:
     """How far a joint may go, in counts from standing, toward fewer and toward more."""
     if not isinstance(joint, Mapping):
         return None
     zero = joint.get("home") if joint.get("home") is not None else joint.get("stand")
     least, most = joint.get("min"), joint.get("max")
-    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (zero, least, most)):
+    if not all(is_number(value) for value in (zero, least, most)):
         return None
     if not least <= zero <= most:
         return None
     low, high = least - zero, most - zero
     reach = joint.get("reach")
     fewer, more = (reach.get("low"), reach.get("high")) if isinstance(reach, Mapping) else (None, None)
-    if not all(isinstance(value, int) and not isinstance(value, bool) and value >= 0 for value in (fewer, more)):
+    if not all(is_number(value) and value >= 0 for value in (fewer, more)):
         fewer = more = standard
     return max(low, -fewer), min(high, more)

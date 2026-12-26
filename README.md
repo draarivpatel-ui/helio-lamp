@@ -79,8 +79,12 @@ Every sense may ask for one act. The lowest tier wins, and only a lower tier may
 | 4 | Leaning in for 45 seconds | `breathe_478_wave` | blue | "Shoulders down. Look far away. Welcome back." |
 | 5 | Someone arrives | `awaken_sunrise` | warm sunrise | silent |
 
-Stale air is mentioned once, and not again until CO2 has fallen below 850 ppm. `ears/level` starts
-nothing: it keeps Helio from talking over people. `ci/build` is this project's own topic, for your
+Stale air is mentioned once, and not again until CO2 has fallen below 850 ppm. If a pat, a hand or
+a conversation gets in the way, Helio keeps that one line until the moment is calm, and drops it if
+the air is better by then. A sudden sound moves it only while somebody is there. After goodnight it
+rests until you come back, or until you ask it to breathe or for deep work.
+
+`ears/level` starts nothing: it keeps Helio from talking over people. `ci/build` is this project's own topic, for your
 build server to publish `{"state": "running" | "passed" | "failed", "run": 41}` on. Helio reads the
 SDK sample scenes' `work/build` as well.
 
@@ -88,7 +92,8 @@ SDK sample scenes' `work/build` as well.
 
 Every decision is ordinary code, so the same evening always plays the same way, offline and for
 free. Set `HELIO_THINK=1` to let `pai.think_fast()` word the question after a failed build. If the
-answer is slow, missing or longer than one short question, Helio asks its own.
+answer is slow, missing or longer than one short question, Helio asks its own. The answer keeps the
+same rules as every other line: four words at night, and none at all if a hand came meanwhile.
 
 ## Safety guarantees
 
@@ -106,7 +111,7 @@ Each row is held by the code and by tests.
 | Nights are quiet | From 22:00 to 07:00 light stays at level 2 or under, moves shrink to 60 percent and lines to four words |
 | It cannot nag | Eight words a line, 20 seconds between them, six an hour. Only answers to you are exempt |
 | The ring goes back | Helio releases its light when nobody is there, after goodnight and when it stops |
-| A missing sense is no crash | Unknown topics, broken messages, a refused move or a dark ring are each survived |
+| A missing sense is no crash | Unknown topics, broken messages, numbers like `1e999`, a refused move or a dark ring are each survived |
 
 The body remembers at most 64 move names until it restarts, so Helio only ever uses its ten.
 

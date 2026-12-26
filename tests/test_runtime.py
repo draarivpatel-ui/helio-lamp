@@ -6,8 +6,12 @@ import pai
 import pytest
 from conftest import NIGHT, ROBOT_LIMITS, Desk
 
+from helio.light_grammar import Light
 from helio.main import SOURCE
 from helio.sensor_fusion import Config
+
+
+AIR = "Air's getting heavy. Crack the window a little?"
 
 
 def kinds(desk):
@@ -50,9 +54,11 @@ def test_a_hand_stops_an_act_before_it_speaks(settled):
     assert settled.robot.said() == []
     assert settled.robot.lights()[-1] == ("warm", 1)
     settled.tell("body/hand", pushed=False)
-    settled.run(6.0)
+    settled.run(1.0)
+    assert settled.acts()[-1] == "hand_off" and settled.robot.said() == []
+    settled.run(30.0)  # the bow ends, and the air is still stale: the line it owed is said once
     assert settled.robot.moves() == ["window_co2_glance", "hand_yield_bow"]
-    assert settled.robot.said() == []
+    assert settled.robot.said() == [AIR]
 
 
 def test_a_hand_is_answered_within_one_turn_of_the_loop(settled):
@@ -121,6 +127,48 @@ def test_a_robot_with_no_ring_still_moves_and_speaks(settled):
     assert settled.robot.moves() and settled.robot.said()
 
 
+def test_a_light_that_fails_on_arrival_leaves_nothing_to_give_back(desk):
+    desk.robot.light_error = pai.LampError("no clock")
+    desk.tell("room/presence", someone=True, nobody_s=0)
+    desk.run(8)
+    assert desk.acts() == ["arrival"] and desk.helio.ring.shown is None
+    desk.tell("room/presence", someone=False, nobody_s=30)
+    desk.run(2)
+    desk.helio.close()
+    assert ("release", None) not in desk.robot.log
+
+
+def test_a_light_that_fails_for_a_status_reply_in_an_empty_room(desk):
+    desk.robot.light_error = pai.LampError("no clock")
+    desk.tell("voice/heard", text="Helio, status", finished=True)
+    desk.run(8)
+    assert desk.acts() == ["status"] and len(desk.robot.said()) == 1
+    assert desk.helio.now_playing is None and desk.helio.ring.shown is None
+
+
+def test_a_light_that_fails_keeps_the_one_already_held(settled):
+    settled.robot.light_error = pai.LampError("no clock")
+    settled.tell("ci/build", state="passed", run=1)
+    settled.run(1)
+    assert settled.helio.ring.shown == Light("warm", 2)  # as the SDK does: the older light holds on
+    settled.tell("room/presence", someone=False, nobody_s=30)
+    settled.run(8)
+    assert settled.robot.log[-1] == ("release", None) and settled.helio.ring.shown is None
+
+
+def test_a_refused_light_is_not_asked_for_again_every_turn(desk, monkeypatch):
+    asked = []
+
+    def refuse(colour, level, **_):
+        asked.append((colour, level))
+        raise pai.LampError("no clock")
+
+    monkeypatch.setattr(desk.robot, "light", refuse)
+    desk.tell("room/presence", someone=True, nobody_s=0)
+    desk.run(30)
+    assert asked == [("warm", 1), ("warm", 2), ("warm", 3), ("warm", 2)]
+
+
 def test_a_failed_voice_does_not_stop_it(settled):
     settled.robot.say_error = pai.LampError("muted")
     settled.tell("air/state", co2_ppm=1200)
@@ -147,12 +195,98 @@ def test_it_lets_people_finish_talking(settled):
 
 
 def test_a_line_nobody_has_room_for_is_let_go(settled):
-    settled.tell("air/state", co2_ppm=1200)
+    settled.tell("ci/build", state="failed", run=1)
     for _ in range(30):
         settled.tell("ears/level", level_db=-20, floor_db=-60)
         settled.run(0.5)
     settled.run(5)
     assert settled.robot.said() == []
+
+
+def talk(desk, seconds):
+    for _ in range(round(seconds / 0.5)):
+        desk.tell("ears/level", level_db=-20, floor_db=-60)
+        desk.run(0.5)
+
+
+def test_a_stale_air_line_waits_out_a_conversation_and_is_said_once(settled):
+    talk(settled, 2)
+    settled.tell("air/state", co2_ppm=1200)
+    talk(settled, 60)
+    assert settled.robot.said() == [] and settled.acts() == ["stale_air"]  # held without fidgeting
+    settled.run(3)
+    assert settled.robot.said() == [AIR]
+    for _ in range(60):
+        settled.tell("air/state", co2_ppm=1300)
+        settled.run(10)
+    assert settled.robot.said() == [AIR]
+    assert settled.robot.moves() == ["window_co2_glance"]  # one glance, however late the line
+
+
+@pytest.mark.parametrize("pat_at", [0.0, 0.5, 2.0, 3.5])
+def test_a_stale_air_line_waits_out_a_pat_and_is_said_once(settled, pat_at):
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(pat_at)
+    for _ in range(20):  # ten seconds of one long stroke
+        settled.tell("controls/pet", enabled=True, session_id="s", contact_id=1)
+        settled.run(0.5)
+    if pat_at:
+        assert settled.robot.said() == []
+    settled.run(300)
+    assert settled.robot.said() == [AIR]
+    assert settled.robot.moves().count("window_co2_glance") == 1
+
+
+def test_a_stale_air_line_waits_for_the_gap_between_lines(settled):
+    settled.tell("ci/build", state="failed", run=1)
+    settled.run(9)
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(8)
+    assert len(settled.robot.said()) == 1
+    settled.run(60)
+    assert settled.robot.said()[1:] == [AIR]
+    assert settled.acts() == ["build_failed", "stale_air", "air_line"]
+
+
+def test_a_stale_air_line_is_forgotten_once_the_air_improves(settled):
+    settled.tell("air/state", co2_ppm=1200)
+    talk(settled, 12)
+    settled.tell("air/state", co2_ppm=950)
+    settled.run(30)
+    assert settled.robot.said() == []
+    settled.tell("air/state", co2_ppm=1150)  # worse again before it cleared: still owed
+    settled.run(30)
+    assert settled.robot.said() == [AIR]
+    settled.tell("air/state", co2_ppm=800)
+    settled.run(1)
+    settled.tell("air/state", co2_ppm=1200)  # a new spell of stale air
+    settled.run(30)
+    assert settled.robot.said() == [AIR, AIR]
+
+
+def test_at_night_the_light_alone_says_the_air_is_stale(night):
+    night.tell("air/state", co2_ppm=1200)
+    talk(night, 12)
+    night.run(60)
+    assert night.acts() == ["stale_air"] and night.robot.said() == []
+
+
+def test_thirty_loud_sounds_do_not_stir_an_empty_room(settled):
+    settled.tell("room/presence", someone=False, nobody_s=0)
+    for second in range(30):
+        settled.tell("ears/sudden", peak_db=-10, floor_db=-60)
+        settled.run(10)
+        settled.tell("room/presence", someone=False, nobody_s=10 * (second + 1))
+    assert settled.acts() == [] and settled.robot.moves() == []
+
+
+def test_a_request_after_goodnight_wakes_it(settled):
+    settled.tell("voice/heard", text="Goodnight, Helio.", finished=True)
+    settled.run(15)
+    settled.tell("voice/heard", text="Helio, deep work.", finished=True)
+    settled.run(8)
+    assert settled.robot.moves() == ["quiet_dusk_settle", "focus_settle"]
+    assert settled.helio.ring.shown == Light("white", 2)
 
 
 def test_night_is_dim_small_and_nearly_wordless(night):
@@ -238,6 +372,34 @@ def test_no_model_is_called_unless_asked_for():
 def test_a_model_may_word_the_question():
     robot = fail_a_build(Desk(think=True))
     assert robot.thoughts == 1 and robot.said() == ["What did the last commit touch?"]
+
+
+@pytest.mark.parametrize("lets_go", [False, True])
+def test_a_hand_that_comes_while_the_model_thinks_stops_the_line(lets_go):
+    desk = Desk(think=True)
+
+    def push():
+        desk.tell("body/hand", pushed=True)
+        if lets_go:
+            desk.tell("body/hand", pushed=False)
+
+    desk.robot.while_thinking = push
+    robot = fail_a_build(desk)
+    assert robot.thoughts == 1 and robot.said() == []
+
+
+@pytest.mark.parametrize("thought, said", [("What did the very last commit really touch?", "What changed last?"),
+                                           ("What did you touch?", "What did you touch?")])
+def test_a_model_keeps_to_four_words_at_night(thought, said):
+    desk = Desk(minute=NIGHT, think=True)
+    desk.robot.thought = thought
+    assert fail_a_build(desk).said() == [said]
+
+
+def test_a_model_that_answers_after_ten_keeps_to_four_words():
+    desk = Desk(minute=22 * 60 - 1, think=True)
+    desk.robot.while_thinking = lambda: setattr(desk, "minute", 22 * 60)
+    assert fail_a_build(desk).said() == ["What changed last?"]
 
 
 @pytest.mark.parametrize("thought, error", [("I think you should rewrite all of it today.", None),
