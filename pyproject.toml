@@ -1,0 +1,25 @@
+[project]
+name = "helio-lamp"
+version = "1.0.0"
+description = "A quiet desk companion for Autonomous Lamp. Body first, light second, voice last."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "draarivpatel-ui" }]
+dependencies = ["physical-ai-sdk"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["helio"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+markers = ["live: runs the real pai command or a whole practice, and takes up to a minute or two"]
