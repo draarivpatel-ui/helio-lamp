@@ -320,6 +320,42 @@ def test_no_stale_air_glance_or_speech_once_the_air_recovers_after_a_long_hold(s
     assert settled.robot.said() == []
 
 
+def test_no_stale_air_glance_when_air_recovers_behind_build_passed(settled):
+    """CO2 1200 arrives during build_victory_bow, then drops to 600: zero glance and zero speech."""
+    settled.tell("ci/build", state="passed", run=1)
+    settled.run(0.5)
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(0.2)
+    settled.tell("air/state", co2_ppm=600)
+    settled.run(150)
+    assert settled.robot.moves() == ["build_victory_bow"]
+    assert settled.robot.said() == []
+
+
+def test_no_stale_air_glance_when_air_recovers_behind_arrival(desk):
+    """CO2 1200 arrives during awaken_sunrise, then drops to 900: zero glance and zero speech."""
+    desk.tell("room/presence", someone=True, nobody_s=0)
+    desk.run(0.5)
+    desk.tell("air/state", co2_ppm=1200)
+    desk.run(0.2)
+    desk.tell("air/state", co2_ppm=900)
+    desk.run(150)
+    assert desk.robot.moves() == ["awaken_sunrise"]
+    assert desk.robot.said() == []
+
+
+def test_suppressed_air_line_does_not_spend_the_voice_budget(settled):
+    """When stale air clears during the glance, a build failure right after still asks its question."""
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(1.0)
+    settled.tell("air/state", co2_ppm=600)
+    settled.run(8.0)
+    assert settled.robot.said() == []
+    settled.tell("ci/build", state="failed", run=1)
+    settled.run(9.0)
+    assert len(settled.robot.said()) == 1
+
+
 def test_at_night_the_light_alone_says_the_air_is_stale(night):
     night.tell("air/state", co2_ppm=1200)
     talk(night, 12)

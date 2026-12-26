@@ -268,6 +268,8 @@ class Helio:
         act, quiet = playing.act, self.mind.quiet
         if self.mind.held and act is not YIELD:
             return True  # the hand took it
+        if act.tier is Tier.AIR and not playing.moved and not self.mind.air_over:
+            return True  # recovered while waiting for the body: no glance, no line
         # Body first. Clips never cut each other off: each one ends standing before the next begins.
         if not playing.moved and not self.body.busy(now):
             playing.moved = True
@@ -292,13 +294,13 @@ class Helio:
             else:
                 playing.spoke = True
                 assert act.line is not None
-                text = self.policy.choose(act.line, now, quiet=quiet, held=self.mind.held, reply=act.reply)
+                if act.tier is Tier.AIR and not self.mind.air_over:
+                    text = None  # the air cleared while the line waited: keep the voice budget intact
+                else:
+                    text = self.policy.choose(act.line, now, quiet=quiet, held=self.mind.held, reply=act.reply)
                 if text is not None:
-                    if act.tier is Tier.AIR and not self.mind.air_over:
-                        pass  # the air cleared while the line waited: say nothing, and let unsaid decide
-                    else:
-                        playing.told = True
-                        self.voice.say(text, whisper=act.line.whisper, think=act.think)
+                    playing.told = True
+                    self.voice.say(text, whisper=act.line.whisper, think=act.think)
         return playing.spoke and not self.voice.busy and elapsed >= score.lasts_s
 
     def close(self) -> None:
