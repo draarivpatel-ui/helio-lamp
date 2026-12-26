@@ -184,6 +184,11 @@ class StudioMind:
         """Quiet hours, by the room's clock where there is one, else by the wall clock."""
         return is_quiet(self._wall_minutes() if self._room_minutes is None else self._room_minutes)
 
+    @property
+    def air_over(self) -> bool:
+        """Whether the latest CO2 reading is still strictly above the stale threshold."""
+        return self._air_over
+
     def room_is_talking(self, now: float) -> bool:
         return now - self._talking_at < 0.8
 
@@ -272,7 +277,7 @@ class StudioMind:
             self.present = True
             self.resting = False
             self._ask(ARRIVAL, now)
-        if self.air_high and not self._air_told and self.present:
+        if self.air_high and self._air_over and not self._air_told and self.present:
             self._ask(STALE_AIR, now)
         elif self._air_owed and self._air_over and self.present:
             self._ask(AIR_LINE, now)
@@ -346,9 +351,9 @@ class StudioMind:
             self.air_high = True
             return
         self._waiting.pop(AIR_LINE.name, None)  # already getting better: no need to say it now
+        self._waiting.pop(STALE_AIR.name, None)  # and no glance either
         if ppm < self.config.co2_clear_ppm:
             self.air_high = self._air_told = self._air_owed = False
-            self._waiting.pop(STALE_AIR.name, None)
 
     # Tier 3.
 

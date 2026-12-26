@@ -33,7 +33,7 @@ import pai
 from helio.choreography import QUIET_SIZE, library
 from helio.kinematics import Clip, JointLimits
 from helio.light_grammar import LIGHT_SCORES, Light, quiet_cap
-from helio.sensor_fusion import TOPICS, YIELD, Act, Config, StudioMind
+from helio.sensor_fusion import TOPICS, YIELD, Act, Config, StudioMind, Tier
 from helio.voice_policy import VoicePolicy, fit, most_words, tidy_question
 
 SOURCE = "skill:helio"
@@ -55,10 +55,12 @@ class Voice:
     hour are looked at again right before the words go out.
     """
 
-    def __init__(self, robot: Any, *, think: bool = False, quiet: Callable[[], bool] = lambda: False) -> None:
+    def __init__(self, robot: Any, *, think: bool = False, quiet: Callable[[], bool] = lambda: False,
+                 still_ok: Callable[[], bool] = lambda: True) -> None:
         self._robot = robot
         self._think = think
         self._quiet = quiet
+        self._still_ok = still_ok
         self._hushed = threading.Event()
         self._speaking: threading.Thread | None = None
 
@@ -86,6 +88,9 @@ class Voice:
                     text = tidy_question(self._robot.think_fast(prompt, persona=False, timeout=6.0), text)
                 except pai.LampError as error:
                     log.info("the written question it is: %s", error)
+                if hushed.is_set() or not self._still_ok():
+                    log.info("not said: the room changed while the model thought")
+                    return
             line = fit(text, whisper, self._quiet())
             if line is None or hushed.is_set():
                 log.info("not said: %s", "a hand is on the lamp" if hushed.is_set() else "too long for quiet hours")
@@ -210,10 +215,22 @@ class Helio:
         self.policy = VoicePolicy()
         self.body = Body(robot)
         self.ring = Ring(robot)
-        self.voice = Voice(robot, think=think, quiet=lambda: self.mind.quiet)
+        self._last_now = 0.0
+        self.voice = Voice(
+            robot, think=think, quiet=lambda: self.mind.quiet, still_ok=self._think_reply_still_ok,
+        )
         self.now_playing: Performance | None = None
 
+    def _think_reply_still_ok(self) -> bool:
+        """Whether a thought reply may still go out: someone is here, nobody is talking, no build passed."""
+        return (
+            self.mind.present
+            and not self.mind.room_is_talking(self._last_now)
+            and self.mind.build != "passed"
+        )
+
     def sense(self, topic: str, message: Any, now: float) -> None:
+        self._last_now = now
         if topic == "body/gesture":
             self.body.heard(message)
         elif topic == "body/limits":
@@ -225,6 +242,7 @@ class Helio:
 
     def step(self, now: float) -> None:
         """One turn of the loop: maybe begin an act, move the current one along, set the light."""
+        self._last_now = now
         current = self.now_playing
         act = self.mind.next_act(now, current.act.tier if current else None, may_speak=self.policy.ready(now))
         if act is not None:
@@ -276,8 +294,11 @@ class Helio:
                 assert act.line is not None
                 text = self.policy.choose(act.line, now, quiet=quiet, held=self.mind.held, reply=act.reply)
                 if text is not None:
-                    playing.told = True
-                    self.voice.say(text, whisper=act.line.whisper, think=act.think)
+                    if act.tier is Tier.AIR and not self.mind.air_over:
+                        pass  # the air cleared while the line waited: say nothing, and let unsaid decide
+                    else:
+                        playing.told = True
+                        self.voice.say(text, whisper=act.line.whisper, think=act.think)
         return playing.spoke and not self.voice.busy and elapsed >= score.lasts_s
 
     def close(self) -> None:

@@ -264,6 +264,62 @@ def test_a_stale_air_line_is_forgotten_once_the_air_improves(settled):
     assert settled.robot.said() == [AIR, AIR]
 
 
+def test_no_stale_air_speech_once_the_air_recovers_while_talking_blocks_the_line(settled):
+    """CO2 1200, talking blocks the line, CO2 drops to 800 then 500: zero stale-air speech."""
+    settled.tell("air/state", co2_ppm=1200)
+    talk(settled, 2)
+    settled.tell("air/state", co2_ppm=800)
+    talk(settled, 6)
+    settled.tell("air/state", co2_ppm=500)
+    settled.run(30)
+    assert settled.robot.said() == []
+
+
+def test_no_stale_air_speech_once_the_air_recovers_during_the_window_glance(settled):
+    """CO2 1200, drops to 600 during the glance: zero stale-air speech."""
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(0.5)  # the glance is under way
+    settled.tell("air/state", co2_ppm=600)
+    settled.run(30)
+    assert settled.robot.said() == []
+
+
+def test_no_stale_air_glance_or_speech_once_the_air_recovers_while_a_hand_holds(settled):
+    """Hand on lamp + CO2 1200, drops to 900, hand lets go: zero glance and zero speech."""
+    settled.tell("body/hand", pushed=True)
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(1.0)
+    settled.tell("air/state", co2_ppm=900)
+    settled.tell("body/hand", pushed=False)
+    settled.run(30)
+    assert settled.robot.moves() == ["hand_yield_bow"]
+    assert settled.robot.said() == []
+
+
+def test_no_stale_air_glance_or_speech_once_the_air_recovers_during_a_pat(settled):
+    """Pat in progress + CO2 1200, drops to 900: zero glance and zero speech."""
+    settled.tell("controls/pet", enabled=True, session_id="s", contact_id=1)
+    settled.tell("air/state", co2_ppm=1200)
+    settled.run(0.5)
+    settled.tell("air/state", co2_ppm=900)
+    settled.run(30)
+    assert settled.robot.moves() == ["pet_soothe_dip"]
+    assert settled.robot.said() == []
+
+
+def test_no_stale_air_glance_or_speech_once_the_air_recovers_after_a_long_hold(settled):
+    """Hand held 10 min + CO2 1101, drops to 851: zero glance and zero speech."""
+    settled.tell("body/hand", pushed=True)
+    settled.run(600)
+    settled.tell("air/state", co2_ppm=1101)
+    settled.run(1.0)
+    settled.tell("air/state", co2_ppm=851)
+    settled.tell("body/hand", pushed=False)
+    settled.run(30)
+    assert settled.robot.moves() == ["hand_yield_bow"]
+    assert settled.robot.said() == []
+
+
 def test_at_night_the_light_alone_says_the_air_is_stale(night):
     night.tell("air/state", co2_ppm=1200)
     talk(night, 12)
@@ -408,6 +464,39 @@ def test_a_poor_or_missing_model_falls_back(thought, error):
     desk = Desk(think=True)
     desk.robot.thought, desk.robot.think_error = thought, error
     assert fail_a_build(desk).said() == ["What changed since it last passed?"]
+
+
+def test_a_think_reply_is_dropped_if_someone_starts_talking_while_the_model_thinks():
+    desk = Desk(think=True)
+
+    def talk_over():
+        desk.tell("ears/level", level_db=-20, floor_db=-60)
+
+    desk.robot.while_thinking = talk_over
+    robot = fail_a_build(desk)
+    assert robot.thoughts == 1 and robot.said() == []
+
+
+def test_a_think_reply_is_dropped_if_the_person_leaves_while_the_model_thinks():
+    desk = Desk(think=True)
+
+    def leave():
+        desk.tell("room/presence", someone=False, nobody_s=30)
+
+    desk.robot.while_thinking = leave
+    robot = fail_a_build(desk)
+    assert robot.thoughts == 1 and robot.said() == []
+
+
+def test_a_think_reply_is_dropped_if_the_build_passes_while_the_model_thinks():
+    desk = Desk(think=True)
+
+    def build_passes():
+        desk.tell("ci/build", state="passed", run=2)
+
+    desk.robot.while_thinking = build_passes
+    robot = fail_a_build(desk)
+    assert robot.thoughts == 1 and robot.said() == []
 
 
 # The six acts, in fake time.

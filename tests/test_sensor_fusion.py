@@ -278,6 +278,36 @@ def test_an_unsaid_air_line_is_owed_until_the_moment_is_calm():
     assert each.next_act(14.1) is None
 
 
+def test_stale_air_is_not_started_once_the_latest_reading_has_recovered():
+    """The glance is only started while the latest CO2 is still strictly above the high mark."""
+    each = present()
+    air(each, 1200, 10.0)
+    air(each, 900, 10.1)  # recovered below the high mark before the next turn
+    assert each.next_act(10.1) is None
+    air(each, 1200, 10.2)  # stale again: a fresh warning is due
+    assert each.next_act(10.2) is STALE_AIR
+
+
+def test_a_queued_stale_air_glance_is_dropped_when_the_air_recovers():
+    """A STALE_AIR waiting behind a higher-priority act is dropped once CO2 falls to the high mark."""
+    each = present()
+    pet(each, 10.0)
+    air(each, 1200, 10.0)
+    assert each.next_act(10.0) is SOOTHE  # the pat goes first; STALE_AIR waits
+    air(each, 1100, 10.1)  # exactly at the high mark: no longer strictly above it
+    assert each.next_act(10.1) is None
+    assert each.next_act(10.2) is None
+
+
+def test_a_queued_stale_air_glance_survives_a_reading_still_above_the_high_mark():
+    each = present()
+    pet(each, 10.0)
+    air(each, 1200, 10.0)
+    assert each.next_act(10.0) is SOOTHE
+    air(each, 1101, 10.1)  # still strictly above: the glance stays queued
+    assert each.next_act(10.1) is STALE_AIR
+
+
 @pytest.mark.parametrize("ppm", [None, "1500", -1, 0, float("nan"), True, *NOT_NUMBERS])
 def test_a_broken_reading_changes_nothing(ppm):
     each = present()
